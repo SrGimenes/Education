@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>MDS ADMIN - Maintenance & Inventory</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #f4f7f6; }
+        .sidebar { background: #2c3e50; color: white; min-height: 100vh; padding: 20px; box-shadow: 2px 0 10px rgba(0,0,0,0.1); position: sticky; top: 0; height: 100vh; }
+        .sidebar h3 { font-size: 1.2rem; letter-spacing: 1px; }
+        .sidebar button { width: 100%; margin-bottom: 12px; text-align: left; padding: 15px; border-radius: 12px; font-weight: 600; border: none; transition: 0.2s; position: relative; }
+        .sidebar button:hover { transform: translateX(5px); opacity: 0.9; }
+        .sidebar button:disabled { opacity: 0.6; transform: none; cursor: not-allowed; }
+        
+        .card-maint { background: white; margin-bottom: 20px; padding: 20px; border-radius: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.08); border-left: 10px solid #3498db; position: relative; transition: 0.3s; }
+        .card-expired { border-left-color: #e74c3c !important; background-color: #fffafa; }
+        .card-marked-done { border-left-color: #2ecc71 !important; opacity: 0.8; }
+        .badge-line { background: #3498db; color: white; padding: 6px 12px; border-radius: 6px; font-size: 0.85em; margin-right: 5px; }
+        .badge-machine { background: #2c3e50; color: white; padding: 6px 12px; border-radius: 6px; font-size: 0.85em; }
+        .badge-freq { background: #95a5a6; color: white; padding: 6px 12px; border-radius: 6px; font-size: 0.85em; float: right; }
+        
+        .inv-item { cursor: pointer; transition: 0.2s; border-left: 5px solid transparent; }
+        .inv-item:hover { background-color: #f8f9fa !important; }
+        .inv-item.selected-row { background-color: #e3f2fd !important; border-left: 5px solid #3498db !important; box-shadow: inset 0 0 10px rgba(52, 152, 219, 0.1); }
+        
+        .total-badge { background: #e8f4fd; color: #2980b9; padding: 10px 25px; border-radius: 30px; font-weight: bold; font-size: 1.1rem; border: 1px solid #3498db; display: inline-block; }
+        .filter-box { background: white; padding: 20px; border-radius: 15px; margin-bottom: 25px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        .attachment-link { font-size: 1.4rem; color: #34495e; transition: 0.3s; }
+        .attachment-link:hover { color: #e74c3c; transform: scale(1.1); }
+        
+        .table-responsive { overflow-x: auto !important; display: block; width: 100%; border-radius: 15px; border: 1px solid #dee2e6; }
+        .inventory-table-container { min-width: 1100px; }
+        
+        .text-expired-bold { color: #e74c3c !important; font-weight: 800; text-transform: uppercase; }
+        .back-arrow { cursor: pointer; font-size: 1.5em; margin-right: 15px; vertical-align: middle; color: #2c3e50; transition: 0.2s; }
+        
+        #login-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #2c3e50; z-index: 2000; display: flex; align-items: center; justify-content: center; color: white; }
+        .sync-btn-container { border-top: 1px solid rgba(255,255,255,0.1); padding-top: 20px; margin-top: 10px; }
+        
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+        .spinning { animation: spin 1s linear infinite; display: inline-block; }
+
+        @media print {
+            .sidebar, .filter-box, .btn, .back-arrow, .stock-controls { display: none !important; }
+            .col-md-9 { width: 100% !important; flex: 0 0 100% !important; max-width: 100% !important; }
+        }
+
+        .ticket-card { border-left: 8px solid #f39c12; background: white; border-radius: 12px; margin-bottom: 15px; padding: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .ticket-priority-high { border-left-color: #e74c3c; }
+        .ticket-status-closed { border-left-color: #2ecc71; opacity: 0.7; }
+    </style>
+</head>
+<body>
+
+    <div id="login-overlay">
+        <div class="text-center p-4" style="max-width: 400px; width:100%">
+            <h2 class="mb-4">MDS ACCESS</h2>
+            <div class="card p-4 text-dark shadow-lg">
+                <label class="form-label text-start fw-bold">Select Role</label>
+                <select id="role-select" class="form-select mb-3" onchange="togglePasswordField()">
+					<option value="MAINTENANCE&FITTER">MAINTENANCE & FITTER</option>
+					<option value="MANAGER">MANAGER</option>
+					<option value="SUPERVISOR">SUPERVISOR</option>
+					<option value="VISITOR">VISITOR</option>
+				</select>
+                <div id="pass-field-container">
+                    <input type="password" id="pass-input" class="form-control mb-4" placeholder="Enter Password">
+                </div>
+                <button id="login-btn" class="btn btn-primary w-100 p-3 fw-bold" onclick="attemptLogin()">LOGIN</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="container-fluid d-none" id="app-container">
+        <div class="row">
+            <div class="col-md-3 sidebar">
+                <h3 class="text-center mb-4 mt-2"><i class="fas fa-tools"></i> MDS PANEL</h3>
+                <hr>
+                <button class="btn btn-primary" onclick="showLines()"><i class="fas fa-industry"></i> PRODUCTION LINES</button>
+                <button class="btn btn-danger" onclick="showCritical()"><i class="fas fa-exclamation-triangle"></i> CRITICAL TASKS</button>
+                <button id="btn-spare-parts" class="btn btn-info text-white" onclick="showInventory()"><i class="fas fa-boxes-stacked"></i> SPARE PARTS</button>
+                <button class="btn btn-success" onclick="showHistory()"><i class="fas fa-history"></i> HISTORY LOG</button>
+                <button id="btn-tickets" class="btn btn-warning text-dark" onclick="showTickets()"><i class="fas fa-ticket-alt"></i> TICKETS SYSTEM</button>
+                
+                <div class="sync-btn-container">
+                    <button id="main-sync-btn" class="btn btn-outline-info w-100 mb-2" onclick="syncData(this)">
+                        <i class="fas fa-sync-alt me-2"></i> SYNC DATABASE
+                    </button>
+                    <button class="btn btn-outline-light w-100" onclick="location.reload()">
+                        <i class="fas fa-lock me-2"></i> LOGOUT
+                    </button>
+                </div>
+                
+                <div class="mt-4 small text-center opacity-50">
+                    Role: <span id="display-role">--</span>
+                </div>
+            </div>
+
+            <div class="col-md-9 p-4">
+                <div id="main-content"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="addPartModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header bg-primary text-white">
+            <h5 class="modal-title">Add New Spare Part</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <form id="addPartForm">
+                <div class="row g-2">
+                    <div class="col-md-6 mb-2">
+                        <label class="form-label small fw-bold">Part No. *</label>
+                        <input type="text" name="part_no" class="form-control" required>
+                    </div>
+                    <div class="col-md-6 mb-2">
+                        <label class="form-label small fw-bold">Part Name *</label>
+                        <input type="text" name="part_name" class="form-control" required>
+                    </div>
+                    <div class="col-md-6 mb-2">
+                        <label class="form-label small fw-bold">Supplier</label>
+                        <input type="text" name="supplier" class="form-control">
+                    </div>
+                    <div class="col-md-6 mb-2">
+                        <label class="form-label small fw-bold">Shelf</label>
+                        <input type="text" name="shelf" class="form-control">
+                    </div>
+                    <div class="col-md-4 mb-2">
+                        <label class="form-label small fw-bold">Qty Received</label>
+                        <input type="number" name="qty_received" class="form-control" value="1">
+                    </div>
+                    <div class="col-md-4 mb-2">
+                        <label class="form-label small fw-bold">Reorder Limit</label>
+                        <input type="number" name="qty_reorder" class="form-control" value="0">
+                    </div>
+                    <div class="col-md-4 mb-2">
+                        <label class="form-label small fw-bold">Unit Cost (A$)</label>
+                        <input type="number" step="0.01" name="unit_cost" class="form-control" value="0.00">
+                    </div>
+                    <div class="col-12 mb-2">
+                        <label class="form-label small fw-bold">Attachment (Photo/PDF)</label>
+                        <input type="file" name="file" class="form-control" accept=".jpg,.png,.pdf">
+                    </div>
+                </div>
+            </form>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button id="save-part-btn" type="button" class="btn btn-primary" onclick="submitNewPart()">Save Component</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    let userRole = "";
+    let linesList = [];
+    let machinesMap = {}; 
+    let criticalData = [];
+    let selectedPartNo = null;
+
+    function togglePasswordField() {
+        const role = document.getElementById('role-select').value;
+        const container = document.getElementById('pass-field-container');
+        container.style.display = (role === "VISITOR") ? "none" : "block";
+    }
+
+    async function secureFetch(url, options = {}) {
+        const timeout = 10000;
+        const controller = new AbortController();
+        const id = setTimeout(() => controller.abort(), timeout);
+
+        options.headers = {
+            ...options.headers,
+            'X-User-Role': userRole
+        };
+
+        try {
+            const response = await fetch(url, { ...options, signal: controller.signal });
+            clearTimeout(id);
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({ message: `Server Error: ${response.status}` }));
+                throw new Error(errData.message || `Server Error: ${response.status}`);
+            }
+            return response;
+        } catch (err) {
+            clearTimeout(id);
+            alert(err.message || "Network error. Check connection.");
+            throw err;
+        }
+    }
+
+    function toggleLoading(btnElement, isLoading) {
+        if (!btnElement) return;
+        if (isLoading) {
+            btnElement.disabled = true;
+            btnElement.dataset.originalHtml = btnElement.innerHTML;
+            btnElement.innerHTML = `<i class="fas fa-spinner fa-spin"></i> ...`;
+        } else {
+            btnElement.disabled = false;
+            btnElement.innerHTML = btnElement.dataset.originalHtml || btnElement.innerHTML;
+        }
+    }
+
+    async function syncData(btn) {
+        const icon = btn ? btn.querySelector('.fa-sync-alt') : null;
+        if(icon) icon.classList.add('spinning');
+        try {
+            await secureFetch('/api/refresh_cache');
+            const lResp = await secureFetch('/api/lines'); linesList = await lResp.json();
+            const mResp = await secureFetch('/api/all_machines_map'); machinesMap = await mResp.json();
+        } catch (e) { console.error("Sync Error", e); }
+        if(icon) setTimeout(() => icon.classList.remove('spinning'), 600);
+    }
+
+    async function attemptLogin() {
+        const role = document.getElementById('role-select').value;
+        const password = document.getElementById('pass-input').value;
+        const btn = document.getElementById('login-btn');
+        
+        if (role === "VISITOR") {
+            userRole = role;
+            processLogin();
+            return;
+        }
+
+        toggleLoading(btn, true);
+        try {
+            const resp = await fetch('/api/login', {
+                method:'POST', 
+                headers:{'Content-Type':'application/json'}, 
+                body:JSON.stringify({role, password})
+            });
+            if (resp.ok) { 
+                userRole = role; 
+                processLogin();
+            } else { alert("Access Denied!"); }
+        } catch (e) { alert("Server error."); }
+        toggleLoading(btn, false);
+    }
+
+    async function processLogin() {
+		document.getElementById('display-role').textContent = userRole;
+		await syncData(document.getElementById('main-sync-btn')); 
+    
+		if (userRole === "VISITOR" || userRole === "SUPERVISOR") {
+			document.getElementById('btn-spare-parts').style.display = "none";
+		} else {
+			document.getElementById('btn-spare-parts').style.display = "block";
+		}
+
+		document.getElementById('login-overlay').classList.add('d-none'); 
+		document.getElementById('app-container').classList.remove('d-none'); 
+		showCritical(); 
+	}
+
+    function updateMachineDropdown(lineSelectId, machSelectId, callback) {
+		const lineSelect = document.getElementById(lineSelectId);
+		if(!lineSelect) return;
+		const line = lineSelect.value;
+		const mSelect = document.getElementById(machSelectId);
+		if(!mSelect) return;
+    
+		const currentValue = mSelect.value;
+		mSelect.innerHTML = (lineSelectId === 'ticketLineSelect') ? '' : '<option value="ALL">All Machines</option>';
+    
+		let machinesToShow = (line === "ALL") ? Object.values(machinesMap).flat() : (machinesMap[line] || []);
+    
+		// Rimuovi duplicati e ordina
+		[...new Set(machinesToShow)].sort().forEach(m => {
+			const opt = document.createElement('option');
+			opt.value = m; opt.textContent = m;
+			mSelect.appendChild(opt);
+		});
+
+		// Se il valore che c'era prima esiste ancora nella nuova lista, lo teniamo
+		if([...mSelect.options].some(o => o.value === currentValue)) {
+			mSelect.value = currentValue;
+		}
+
+		// Esegui la callback se fornita (serve per il ripristino dei filtri)
+		if(callback && typeof callback === 'function') callback();
+	}
+
+    function showLines() {
+        const content = document.getElementById('main-content');
+        content.innerHTML = `<h2 class="mb-4">🏭 Production Lines</h2>`;
+        linesList.forEach(l => { 
+            content.innerHTML += `<button class="btn btn-outline-primary w-100 mb-2 p-3 text-start shadow-sm" onclick="showMachines('${l}')"><i class="fas fa-location-dot me-2"></i> ${l}</button>`; 
+        });
+    }
+
+    async function showMachines(line) {
+        const content = document.getElementById('main-content');
+        content.innerHTML = `<h4><i class="fas fa-spinner fa-spin"></i> Loading...</h4>`;
+        try {
+            const response = await secureFetch(`/api/machines/${line}`);
+            const machines = await response.json();
+            content.innerHTML = `<h2 class="mb-4"><span class="back-arrow" onclick="showLines()">⬅</span> Line: ${line}</h2>`;
+            machines.forEach(m => { 
+                const btnClass = m.expired ? 'btn-outline-danger' : 'btn-outline-secondary'; 
+                content.innerHTML += `<button class="btn ${btnClass} w-100 mb-2 p-3 text-start" onclick="showDetails('${line}', '${m.name}')"><i class="fas fa-gear me-2"></i> ${m.name} ${m.expired ? '⚠️' : ''}</button>`; 
+            });
+        } catch(e) {}
+    }
+
+    async function showDetails(line, machine) {
+        const content = document.getElementById('main-content');
+        content.innerHTML = `<h4><i class="fas fa-spinner fa-spin"></i> Loading...</h4>`;
+        try {
+            const response = await secureFetch(`/api/details/${line}/${machine}`);
+            const data = await response.json();
+            content.innerHTML = `<h2 class="mb-4"><span class="back-arrow" onclick="showMachines('${line}')">⬅</span> Details: ${machine}</h2>`;
+            data.forEach(item => {
+                const expClass = item.is_expired ? 'card-expired' : '';
+                let actionBtn = "";
+                if (userRole === 'MANAGER') {
+                    actionBtn = `<button class="btn btn-success btn-sm" onclick="completeTask('${line}','${machine}','${item.part}','${item.activity}','${item.frequency}', null, this)">✅ LOG INTERVENTION</button>`;
+                }
+                
+                content.innerHTML += `
+                    <div class="card-maint ${expClass}">
+                        <span class="badge-freq">⏱ Every ${item.frequency} days</span>
+                        <h5>🔧 ${item.part}</h5>
+                        <p>${item.activity}<br><small class="${item.is_expired?'text-expired-bold':'text-muted'}">DUE DATE: ${item.due_date}</small></p>
+                        ${actionBtn}
+                    </div>`;
+            });
+        } catch(e) {}
+    }
+
+    async function showCritical() {
+		// --- 1. SALVATAGGIO STATO ATTUALE ---
+		// Recuperiamo i valori selezionati prima che l'HTML venga sovrascritto
+		const prevLine = document.getElementById('critLine')?.value || "ALL";
+		const prevMach = document.getElementById('critMach')?.value || "ALL";
+		const prevStat = document.getElementById('critStatus')?.value || "ALL";
+
+		const content = document.getElementById('main-content');
+		content.innerHTML = `<h4><i class="fas fa-search fa-beat"></i> Analyzing...</h4>`;
+    
+		try {
+			const response = await secureFetch('/api/expired_tasks');
+			criticalData = await response.json();
+        
+			let lineOptions = linesList.map(l => `<option value="${l}">${l}</option>`).join('');
+        
+			// --- 2. COSTRUZIONE INTERFACCIA ---
+			content.innerHTML = `
+				<h2 class="mb-4 text-danger">🚨 Critical Tasks</h2>
+				<div class="filter-box">
+					<div class="row">
+						<div class="col-md-4 mb-2">
+							<select id="critLine" class="form-select" onchange="updateMachineDropdown('critLine', 'critMach', filterCritical)">
+								<option value="ALL">All Lines</option>
+								${lineOptions}
+							</select>
+						</div>
+						<div class="col-md-4 mb-2">
+							<select id="critMach" class="form-select" onchange="filterCritical()">
+								<option value="ALL">All Machines</option>
+							</select>
+						</div>
+						<div class="col-md-4 mb-2">
+							<select id="critStatus" class="form-select" onchange="filterCritical()">
+								<option value="ALL">All Status</option>
+								<option value="SIGNALED">Reported</option>
+								<option value="NOT_SIGNALED">To Report</option>
+							</select>
+						</div>
+					</div>
+				</div>
+				<div id="critical-list"></div>`;
+        
+			const listDiv = document.getElementById('critical-list');
+			if (criticalData.length === 0) {
+				listDiv.innerHTML = `<div class="alert alert-success">No expired tasks found!</div>`;
+				return;
+			}
+
+			// Generazione delle card (rimane uguale alla tua logica)
+			criticalData.forEach((item, index) => {
+				const cardId = `crit-card-${index}`;
+				let actionBtn = "";
+            
+				if (userRole === 'MANAGER') {
+					actionBtn = `<button class="btn btn-danger w-100" onclick="completeTask('${item.line}','${item.machine}','${item.part}','${item.activity}','${item.frequency}', '${cardId}', this)">LOG MAINTENANCE (OFFICIAL)</button>`;
+				} 
+				else if (userRole === 'MAINTENANCE&FITTER') {
+					actionBtn = item.is_reported 
+						? `<div class="text-center text-success fw-bold p-2 border border-success rounded bg-light"><i class="fas fa-check-circle"></i> ALREADY MARKED DONE</div>`
+						: `<button class="btn btn-warning w-100 fw-bold" onclick="markAsDoneOP(${index}, this)">MARK AS DONE (NOTIFY MANAGER)</button>`;
+				}
+
+				listDiv.innerHTML += `
+					<div class="card-maint ${item.is_reported ? 'card-marked-done':'card-expired'}" 
+						id="${cardId}" data-line="${item.line}" data-machine="${item.machine}" data-signaled="${item.is_reported}">
+						<span class="badge-freq">Every ${item.frequency} d</span>
+						<div class="mb-2"><span class="badge-line">${item.line}</span><span class="badge-machine">${item.machine}</span></div>
+						<h4 class="${item.is_reported ? 'text-success':'text-danger'}">🔧 ${item.part}</h4>
+						<p>${item.activity}<br><b class="text-expired-bold">EXPIRED: ${item.due_date}</b></p>
+						${actionBtn}
+					</div>`;
+			});
+
+			// --- 3. RIPRISTINO FILTRI ---
+			const lineEl = document.getElementById('critLine');
+			const machEl = document.getElementById('critMach');
+			const statEl = document.getElementById('critStatus');
+
+			if(lineEl) lineEl.value = prevLine;
+        
+			// Importante: aggiorniamo il dropdown macchine basandoci sulla linea ripristinata
+			updateMachineDropdown('critLine', 'critMach', () => {
+				if(machEl) machEl.value = prevMach;
+				if(statEl) statEl.value = prevStat;
+				filterCritical(); // Applica il filtro visivo finale
+			});
+
+		} catch(e) { console.error(e); }
+	}
+
+    async function markAsDoneOP(idx, btn) {
+		if (userRole === "VISITOR" || userRole === "SUPERVISOR") {
+			alert("Access Denied: Your role does not have permission to change task status.");
+			return;
+		}
+    
+		toggleLoading(btn, true);
+		const item = criticalData[idx];
+		try {
+			await secureFetch('/api/report_done', {
+				method:'POST', 
+				headers:{'Content-Type':'application/json'}, 
+				body:JSON.stringify({machine:item.machine, part:item.part})
+			});
+			await showCritical(); 
+		} catch(e) {
+			console.error("Error marking task:", e);
+		}
+		toggleLoading(btn, false);
+	}
+
+    async function completeTask(line, machine, part, activity, frequency, cardId, btn) {
+        if (userRole !== "MANAGER") {
+            alert("Action Denied: Only a Manager can officially log maintenance and reset the due date.");
+            return;
+        }
+        
+        let genWord = confirm("Do you want to generate the Word Checklist for this task?");
+            
+        toggleLoading(btn, true);
+        try {
+            const resp = await secureFetch('/api/complete_task', {
+                method:'POST', headers:{'Content-Type':'application/json'}, 
+                body:JSON.stringify({ line, machine, part, activity, frequency, generate_word: genWord })
+            });
+
+            if(resp.ok) {
+                if (genWord) {
+                    const blob = await resp.blob();
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url; a.download = `Checklist_${machine}.docm`;
+                    document.body.appendChild(a); a.click(); a.remove();
+                }
+                await showCritical();
+                alert("Task Completed!");
+            }
+        } catch (e) {}
+        toggleLoading(btn, false);
+    }
+
+    async function showInventory() {
+        if (userRole === "VISITOR") return;
+        const savedSearch = document.getElementById('invSearch')?.value || "";
+        const savedSelected = selectedPartNo;
+
+        const content = document.getElementById('main-content');
+        content.innerHTML = `<h4><i class="fas fa-spinner fa-spin"></i> Loading...</h4>`;
+        try {
+            const resp = await secureFetch('/api/inventory');
+            const data = await resp.json();
+            content.innerHTML = `
+                <div class="mb-4 d-flex justify-content-between align-items-end">
+                    <div><h2>📦 Spare Parts</h2><div class="total-badge shadow-sm mt-2">Stock Value: ${data.grand_total || '0'}</div></div>
+                    <div class="stock-controls d-flex gap-2">
+						${userRole === 'MANAGER' ? `<button class="btn btn-primary fw-bold" onclick="openAddPartModal()"><i class="fas fa-plus"></i> ADD NEW</button>` : ''}
+						<div class="input-group" style="width: 250px;">
+							<input type="number" id="stockQty" class="form-control" value="1" min="1">
+							<button id="add-stock-btn" class="btn btn-success fw-bold" onclick="handleStockAction('receive', this)">ADD</button>
+							<button id="sub-stock-btn" class="btn btn-danger fw-bold" onclick="handleStockAction('use', this)">SUB</button>
+						</div>
+					</div>
+                </div>
+                <div class="filter-box"><input type="text" id="invSearch" class="form-control form-control-lg" placeholder="Search Part No, Name or Shelf..." onkeyup="filterInventory()"></div>
+                <div class="table-responsive bg-white shadow-sm p-0"><div class="inventory-table-container">
+                    <table class="table table-hover align-middle mb-0"><thead class="table-dark">
+                        <tr><th>Status</th><th>Part No.</th><th>Description</th><th>Shelf</th><th>Stock</th><th>Unit Cost</th><th>Value</th><th>Doc</th></tr>
+                    </thead><tbody id="inventory-body"></tbody></table>
+                </div></div>`;
+
+            const tbody = document.getElementById('inventory-body');
+            data.items.forEach(item => {
+                const row = document.createElement('tr');
+                row.className = "inv-item"; row.id = `row-${item.part_no}`;
+                row.onclick = () => selectInventoryRow(item.part_no);
+                row.dataset.search = `${item.part_no} ${item.part_name} ${item.shelf}`.toUpperCase();
+                row.innerHTML = `<td class="text-center">${item.status_icon}</td><td class="fw-bold">${item.part_no}</td>
+                    <td><div class="fw-bold">${item.part_name}</div><small class="text-muted">${item.supplier}</small></td>
+                    <td><span class="badge bg-light text-dark border">${item.shelf}</span></td>
+                    <td class="fw-bold fs-5">${item.total}</td><td>${item.unit_cost}</td><td class="text-primary fw-bold">${item.inv_value}</td>
+                    <td class="text-center">${item.attachments && item.attachments !== '' ? `<a href="${item.attachments}" target="_blank" class="attachment-link"><i class="fas fa-file-pdf text-danger"></i></a>` : '<i class="fas fa-slash opacity-25"></i>'}</td>`;
+                tbody.appendChild(row);
+            });
+
+            if(savedSearch) {
+                document.getElementById('invSearch').value = savedSearch;
+                filterInventory();
+            }
+            if(savedSelected) selectInventoryRow(savedSelected);
+
+        } catch (error) {}
+    }
+
+    function selectInventoryRow(partNo) {
+        document.querySelectorAll('.inv-item').forEach(r => r.classList.remove('selected-row'));
+        const row = document.getElementById(`row-${partNo}`);
+        if (row) { 
+            row.classList.add('selected-row'); 
+            selectedPartNo = partNo; 
+        } else {
+            selectedPartNo = null;
+        }
+    }
+
+    async function handleStockAction(action, btn) {
+		if (userRole === "VISITOR" || userRole === "SUPERVISOR") return; 
+    
+		if (!selectedPartNo) { alert("Select a part from the list first!"); return; }
+		const qty = parseInt(document.getElementById('stockQty').value);
+        if (isNaN(qty) || qty <= 0) return;
+        
+        toggleLoading(btn, true);
+        try {
+            await secureFetch('/api/inventory/update_stock', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({part_no: selectedPartNo, action, qty})
+            });
+            await showInventory();
+        } catch(e) {}
+        toggleLoading(btn, false);
+    }
+
+    function openAddPartModal() {
+		if (userRole !== "MANAGER") return; 
+		document.getElementById('addPartForm').reset();
+		new bootstrap.Modal(document.getElementById('addPartModal')).show();
+	}
+
+    async function submitNewPart() {
+		if (userRole !== "MANAGER") return; 
+		const btn = document.getElementById('save-part-btn');
+		const formData = new FormData(document.getElementById('addPartForm'));
+        toggleLoading(btn, true);
+        try {
+            const resp = await fetch('/api/inventory/add_new', { 
+                method: 'POST', body: formData,
+                headers: { 'X-User-Role': userRole }
+            });
+            if(resp.ok) {
+                bootstrap.Modal.getInstance(document.getElementById('addPartModal')).hide();
+                await showInventory();
+            }
+        } catch(e) {}
+        toggleLoading(btn, false);
+    }
+
+    function filterInventory() {
+        const val = document.getElementById('invSearch').value.toUpperCase();
+        document.querySelectorAll('.inv-item').forEach(row => {
+            row.style.display = row.dataset.search.includes(val) ? "" : "none";
+        });
+    }
+
+    async function showHistory() {
+        const content = document.getElementById('main-content');
+        content.innerHTML = `<h4><i class="fas fa-history fa-spin"></i> Loading...</h4>`;
+        try {
+            const resp = await secureFetch('/api/history');
+            const data = await resp.json();
+            let lineOptions = linesList.map(l => `<option value="${l}">${l}</option>`).join('');
+            content.innerHTML = `
+                <div class="d-flex justify-content-between mb-4"><h2>📜 History Log</h2><button class="btn btn-dark" onclick="window.print()"><i class="fas fa-file-pdf"></i> PRINT PDF</button></div>
+                <div class="filter-box"><div class="row">
+                    <div class="col-md-4 mb-2"><select id="hLine" class="form-select" onchange="updateMachineDropdown('hLine', 'hMach', filterH)"><option value="ALL">All Lines</option>${lineOptions}</select></div>
+                    <div class="col-md-4 mb-2"><select id="hMach" class="form-select" onchange="filterH()"><option value="ALL">All Machines</option></select></div>
+                    <div class="col-md-4 mb-2"><input type="text" id="hSearch" class="form-control" placeholder="Search..." onkeyup="filterH()"></div>
+                </div></div>
+                <div class="table-responsive bg-white shadow-sm history-container"><table class="table table-sm table-hover align-middle"><thead class="table-dark sticky-top"><tr><th>Date</th><th>Line</th><th>Machine</th><th>Part</th><th>Activity</th></tr></thead><tbody id="hBody"></tbody></table></div>`;
+            
+            const hBody = document.getElementById('hBody');
+            data.forEach(h => {
+                const tr = document.createElement('tr'); tr.className = "h-row";
+                tr.dataset.line = h.line; tr.dataset.mach = h.machine; tr.dataset.search = (h.part + h.activity).toUpperCase();
+                tr.innerHTML = `
+                    <td><span class="badge bg-light text-dark border">${h.date}</span></td>
+                    <td>${h.line}</td>
+                    <td>${h.machine}</td>
+                    <td>${h.part}</td>
+                    <td>${h.activity}</td>`;
+                hBody.appendChild(tr);
+            });
+        } catch (e) { console.error("History Error:", e); }
+    }
+
+    function filterH() {
+        const l = document.getElementById('hLine').value;
+        const m = document.getElementById('hMach').value;
+        const s = document.getElementById('hSearch').value.toUpperCase();
+        document.querySelectorAll('.h-row').forEach(row => {
+            const matchL = (l === "ALL" || row.dataset.line === l);
+            const matchM = (m === "ALL" || row.dataset.mach === m);
+            const matchS = row.dataset.search.includes(s);
+            row.style.display = (matchL && matchM && matchS) ? "" : "none";
+        });
+    }
+
+    async function showTickets() {
+        const content = document.getElementById('main-content');
+        content.innerHTML = `<h4><i class="fas fa-spinner fa-spin"></i> Loading Tickets...</h4>`;
+        
+        try {
+            const resp = await secureFetch('/api/tickets');
+            const tickets = await resp.json();
+            
+            let lineOptions = linesList.map(l => `<option value="${l}">${l}</option>`).join('');
+            
+            content.innerHTML = `
+                <div class="d-flex justify-content-between align-items-center mb-4">
+					<h2>🎟 Tickets System</h2>
+					${userRole !== 'VISITOR' ? `
+						<button class="btn btn-warning fw-bold shadow-sm" onclick="openNewTicketModal()">
+							<i class="fas fa-plus-circle"></i> OPEN NEW TICKET
+						</button>
+					` : '<span class="badge bg-secondary p-2"><i class="fas fa-eye"></i> View Only Mode</span>'}
+				</div>
+
+                <div id="tickets-list" class="row">
+                    ${tickets.length === 0 ? '<div class="alert alert-info">No active tickets. Everything looks good!</div>' : ''}
+                </div>
+
+                <div class="modal fade" id="newTicketModal" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog">
+                        <div class="modal-content">
+                            <div class="modal-header bg-warning">
+                                <h5 class="modal-title fw-bold"><i class="fas fa- exclamation-circle"></i> Open Maintenance Ticket</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <form id="newTicketForm">
+                                    <div class="mb-3">
+                                        <label class="form-label fw-bold small">Production Line</label>
+                                        <select id="ticketLineSelect" name="line" class="form-select" onchange="updateMachineDropdown('ticketLineSelect', 'ticketMachSelect')" required>
+                                            <option value="">Select Line...</option>
+                                            ${lineOptions}
+                                        </select>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label fw-bold small">Machine</label>
+                                        <select id="ticketMachSelect" name="machine" class="form-select" required>
+                                            <option value="">Select Machine...</option>
+                                        </select>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label fw-bold small">Issue Description</label>
+                                        <textarea name="description" class="form-control" rows="3" placeholder="Describe the problem..." required></textarea>
+                                    </div>
+                                    <div class="row">
+                                        <div class="col-6 mb-3">
+                                            <label class="form-label fw-bold small">Priority</label>
+                                            <select name="priority" class="form-select">
+                                                <option value="NORMAL">Normal</option>
+                                                <option value="HIGH">URGENT / HIGH</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-6 mb-3">
+                                            <label class="form-label fw-bold small">Reported By</label>
+                                            <select name="creator" class="form-select">
+                                                <option value="MAINTENANCE">Maintenance</option>
+                                                <option value="OPERATOR">Operator</option>
+                                                <option value="SUPERVISOR">Supervisor</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="mb-2">
+                                        <label class="form-label fw-bold small">Photos (Max 2)</label>
+                                        <input type="file" name="file1" class="form-control mb-2" accept="image/*">
+                                        <input type="file" name="file2" class="form-control" accept="image/*">
+                                    </div>
+                                </form>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                                <button type="button" class="btn btn-warning fw-bold" onclick="submitTicket()">SUBMIT TICKET</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // Renderizziamo le card dei ticket
+            const listDiv = document.getElementById('tickets-list');
+            tickets.forEach(t => {
+                const priorityClass = t.priority === 'HIGH' ? 'ticket-priority-high' : '';
+                const photoHtml = t.photos.map(p => `
+                    <a href="${p}" target="_blank">
+                        <img src="${p}" class="img-thumbnail mt-2" style="width: 80px; height: 80px; object-fit: cover;">
+                    </a>
+                `).join('');
+
+                listDiv.innerHTML += `
+                    <div class="col-md-6 mb-3">
+                        <div class="ticket-card ${priorityClass}">
+                            <div class="d-flex justify-content-between">
+                                <span class="badge bg-dark">${t.line}</span>
+                                <small class="text-muted">${t.timestamp}</small>
+                            </div>
+                            <h5 class="mt-2 mb-1">⚙️ ${t.machine}</h5>
+                            <p class="mb-2"><b>Issue:</b> ${t.description}</p>
+                            <div class="d-flex justify-content-between align-items-end">
+                                <div>${photoHtml}</div>
+                                ${userRole === 'MANAGER' ? 
+                                    `<button class="btn btn-outline-success btn-sm fw-bold" onclick="closeTicket(${t.id})">CLOSE TICKET</button>` : 
+                                    `<span class="badge bg-warning text-dark">OPEN</span>`}
+                            </div>
+                            <div class="mt-2 small opacity-75 text-end text-uppercase">By: ${t.creator}</div>
+                        </div>
+                    </div>
+                `;
+            });
+
+        } catch (e) { console.error(e); }
+    }
+
+    function openNewTicketModal() {
+		if (userRole === "VISITOR") {
+			alert("Access Denied: Visitors cannot open tickets.");
+			return;
+		}
+		
+        document.getElementById('newTicketForm').reset();
+        new bootstrap.Modal(document.getElementById('newTicketModal')).show();
+    }
+
+    async function submitTicket() {
+        const form = document.getElementById('newTicketForm');
+        const formData = new FormData(form);
+        
+        try {
+            const resp = await fetch('/api/tickets/open', {
+                method: 'POST',
+                body: formData,
+                headers: { 'X-User-Role': userRole }
+            });
+            if (resp.ok) {
+                bootstrap.Modal.getInstance(document.getElementById('newTicketModal')).hide();
+                showTickets();
+            }
+        } catch (e) { alert("Error opening ticket"); }
+    }
+
+    async function closeTicket(ticketId) {
+        if (!confirm("Are you sure you want to close this ticket? It will be archived.")) return;
+        try {
+            await secureFetch('/api/tickets/update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: ticketId, status: 'CLOSED' })
+            });
+            showTickets();
+        } catch (e) { }
+    }
+	
+	function filterCritical() {
+        const line = document.getElementById('critLine')?.value || "ALL";
+        const mach = document.getElementById('critMach')?.value || "ALL";
+        const stat = document.getElementById('critStatus')?.value || "ALL";
+
+        const cards = document.querySelectorAll('#critical-list .card-maint');
+        
+        cards.forEach(card => {
+            const matchLine = (line === "ALL" || card.dataset.line === line);
+            const matchMach = (mach === "ALL" || card.dataset.machine === mach);
+            
+            let matchStat = true;
+            if (stat === "SIGNALED") {
+                matchStat = (card.dataset.signaled === "true");
+            } else if (stat === "NOT_SIGNALED") {
+                matchStat = (card.dataset.signaled === "false");
+            }
+
+            card.style.display = (matchLine && matchMach && matchStat) ? "block" : "none";
+        });
+
+        // Gestione messaggio "Nessun risultato"
+        const visibleCards = Array.from(cards).filter(c => c.style.display !== "none").length;
+        const listDiv = document.getElementById('critical-list');
+        let noResultMsg = document.getElementById('no-filter-results');
+        
+        if (visibleCards === 0 && cards.length > 0) {
+            if (!noResultMsg) {
+                noResultMsg = document.createElement('div');
+                noResultMsg.id = 'no-filter-results';
+                noResultMsg.className = 'alert alert-info mt-3';
+                noResultMsg.innerHTML = '<i class="fas fa-info-circle"></i> No tasks match the selected filters.';
+                listDiv.appendChild(noResultMsg);
+            }
+        } else if (noResultMsg) {
+            noResultMsg.remove();
+        }
+    }
+
+</script>
+</body>
+</html>
