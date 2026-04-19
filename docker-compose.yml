@@ -1,0 +1,187 @@
+services:
+  # --- Infrastructure ---
+  postgres-auth:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: auth_db
+      POSTGRES_USER: mds
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [pgdata-auth:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mds -d auth_db"]
+      interval: 5s
+      retries: 5
+
+  postgres-maintenance:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: maintenance_db
+      POSTGRES_USER: mds
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [pgdata-maint:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mds -d maintenance_db"]
+      interval: 5s
+      retries: 5
+
+  postgres-inventory:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: inventory_db
+      POSTGRES_USER: mds
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [pgdata-inv:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mds -d inventory_db"]
+      interval: 5s
+      retries: 5
+
+  postgres-tickets:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: tickets_db
+      POSTGRES_USER: mds
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [pgdata-tickets:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mds -d tickets_db"]
+      interval: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    ports: ["15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 10s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports: ["9001:9001"]
+    volumes: [minio-data:/data]
+
+  # --- Services ---
+  auth-service:
+    build: ./services/auth
+    environment:
+      DATABASE_URL: postgresql+asyncpg://mds:${DB_PASSWORD}@postgres-auth/auth_db
+      JWT_SECRET: ${JWT_SECRET}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres-auth: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.auth.rule=PathPrefix(`/api/auth`)"
+      - "traefik.http.services.auth.loadbalancer.server.port=8000"
+
+  maintenance-service:
+    build: ./services/maintenance
+    environment:
+      DATABASE_URL: postgresql+asyncpg://mds:${DB_PASSWORD}@postgres-maintenance/maintenance_db
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq/
+      REDIS_URL: redis://redis:6379/1
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      postgres-maintenance: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.maint.rule=PathPrefix(`/api/lines`) || PathPrefix(`/api/machines`) || PathPrefix(`/api/tasks`) || PathPrefix(`/api/history`)"
+      - "traefik.http.services.maint.loadbalancer.server.port=8000"
+
+  inventory-service:
+    build: ./services/inventory
+    environment:
+      DATABASE_URL: postgresql+asyncpg://mds:${DB_PASSWORD}@postgres-inventory/inventory_db
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq/
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      postgres-inventory: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      minio: { condition: service_started }
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.inv.rule=PathPrefix(`/api/parts`)"
+      - "traefik.http.services.inv.loadbalancer.server.port=8000"
+
+  ticket-service:
+    build: ./services/tickets
+    environment:
+      DATABASE_URL: postgresql+asyncpg://mds:${DB_PASSWORD}@postgres-tickets/tickets_db
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq/
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      postgres-tickets: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      minio: { condition: service_started }
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.tickets.rule=PathPrefix(`/api/tickets`)"
+      - "traefik.http.services.tickets.loadbalancer.server.port=8000"
+
+  notification-service:
+    build: ./services/notifications
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq/
+      REDIS_URL: redis://redis:6379/2
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.notif.rule=PathPrefix(`/api/notifications`) || PathPrefix(`/ws`)"
+      - "traefik.http.services.notif.loadbalancer.server.port=8000"
+
+  # --- Frontend + Gateway ---
+  frontend:
+    build: ./frontend
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.frontend.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.frontend.priority=1"
+      - "traefik.http.services.frontend.loadbalancer.server.port=80"
+
+  traefik:
+    image: traefik:v3.0
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--api.dashboard=true"
+      - "--api.insecure=true"
+    ports:
+      - "80:80"
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+volumes:
+  pgdata-auth:
+  pgdata-maint:
+  pgdata-inv:
+  pgdata-tickets:
+  minio-data:
